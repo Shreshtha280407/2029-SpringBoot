@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,7 +37,8 @@ public class Developer {
     private String phoneNumber;
 
     @Column(name = "bio",
-            nullable = false)
+            nullable = false,
+            length = 2000)
     private String bio;
 
     @ManyToMany(fetch = FetchType.LAZY)
@@ -75,13 +77,13 @@ public class Developer {
 
     @PrePersist
     protected void onCreate() {
-        this.createdAt = LocalDateTime.now();
-        this.updatedAt = LocalDateTime.now();
+        this.createdAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        this.updatedAt = this.createdAt;
     }
 
     @PreUpdate
     protected void onUpdate() {
-        this.updatedAt = LocalDateTime.now();
+        this.updatedAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
     }
 
 
@@ -131,6 +133,16 @@ public class Developer {
     }
     public List<Skill> getSkills() {
         return skills;
+    }
+
+    public void replaceSkills(List<Skill> skills) {
+        if (skills.equals(this.skills)) {
+            return;
+        }
+        if (developerId != null) {
+            onUpdate();
+        }
+        this.skills = new ArrayList<>(skills);
     }
 
     public void addSkills(List<Skill> skills) {
@@ -202,6 +214,6 @@ public class Developer {
     }
 
     public int getActiveProjectCount() {
-        return projectsOwned.size();
+        return projectsOwned == null ? 0 : projectsOwned.size();
     }
 }
