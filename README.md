@@ -4,9 +4,9 @@
 
 Use JDK 17, the Maven wrapper, and PostgreSQL on `localhost:5433`. The default database is `devconnecta` and its login is `devconnect_a`.
 
-Check for the role and database with the following commands.
+Check whether the role and database exist:
 
-```sh
+```bash
 sudo -u postgres psql -X -p 5433 -d postgres
 ```
 
@@ -15,9 +15,9 @@ SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'devconnect_a') AS role_exis
        EXISTS (SELECT FROM pg_database WHERE datname = 'devconnecta') AS database_exists;
 ```
 
-If the role is missing, execute `CREATE ROLE devconnect_a LOGIN;` in that session and use the psql command `\password devconnect_a` to set its password interactively. If the database is missing, execute `CREATE DATABASE devconnecta OWNER devconnect_a;`. For an existing database, use its configured login and schema permissions.
+If the role is missing, run `CREATE ROLE devconnect_a LOGIN;` and set its password interactively with `\password devconnect_a`. If the database is missing, run `CREATE DATABASE devconnecta OWNER devconnect_a;`. Exit `psql` with `\q`.
 
-In Bash, enter the password without echo and export it for the application.
+In Bash, set Java 17 and enter the database password without displaying it:
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
@@ -28,7 +28,7 @@ export DEVCONNECT_DB_PASSWORD
 ./mvnw spring-boot:run
 ```
 
-The API listens on port 8080. Hibernate updates the lab tables at startup. Set `SPRING_DATASOURCE_URL` and `SPRING_DATASOURCE_USERNAME` if using a separate PostgreSQL verification database.
+The API listens on port 8080. Hibernate updates the lab tables at startup. Set `SPRING_DATASOURCE_URL` and `SPRING_DATASOURCE_USERNAME` if using a different PostgreSQL database.
 
 ## Endpoints
 
@@ -57,19 +57,45 @@ Skill search matches the full skill name without regard to case and trims the qu
 - Project POST and PUT require `projectTitle`, `description`, and `ownerId`. Optional fields are `githubUrl`, `techStackIds`, and `members`. Each member has `developerId` and `role`, one of `OWNER`, `ADMIN`, `MENTOR`, or `CONTRIBUTOR`.
 - Project responses include `id`, `projectTitle`, `description`, `ownerId`, `techStack` as skill names, `githubUrl`, `createdAt`, and `members` with `developerId`, `role`, and `joinedAt`. Membership changes preserve the join timestamp for retained members.
 
-PUT replaces the full writable representation. Missing or null optional URLs become null. Missing or null collections become empty. PATCH keeps omitted fields, rejects any explicit null with `400`, and replaces each supplied collection. Use `[]` to clear a collection and PUT to clear a URL. IDs and timestamps are server-managed.
+PUT replaces the full writable representation. Missing or null optional URLs become null. Missing or null collections become empty. PATCH keeps omitted fields unchanged, rejects any explicit null with `400`, and replaces each supplied collection. Use `[]` to clear a collection and PUT to clear a URL. IDs and timestamps are server-managed.
 
 ## Verification
 
-Run `./mvnw clean package` in the same Bash environment. The integration tests use PostgreSQL and create and drop a uniquely named test schema. They cover both modules, JSON boundaries, HTTP statuses, replacements, partial updates, and stored rows.
+Run `./mvnw -B -ntp clean package` after setting Java 17 and `DEVCONNECT_DB_PASSWORD` in the same Bash terminal. The integration tests use PostgreSQL and create and drop a uniquely named test schema. They cover both modules, JSON boundaries, HTTP statuses, replacements, partial updates, and stored rows.
 
-The JDK 17 build and five integration tests passed on an isolated PostgreSQL 18 instance on port 15433. The direct HTTP checklist also passed. A second application process read the original DTOs, and SQL confirmed the developer, project, skill links, and membership survived the restart. Verification on the configured instance at port 5433 is pending database access.
+Verification completed with JDK 17 and PostgreSQL 18.7:
 
-For direct HTTP verification, first find a skill ID with `SELECT skill_id, name FROM skills;`. In an empty skill catalog, run `INSERT INTO skills (name, category) VALUES ('Java', 'Language') RETURNING skill_id;` using `psql -X -h localhost -p 5433 -U devconnect_a -d devconnecta`. With the app running and `curl` and `jq` installed, run the request checklist. It creates lab records and captures their response bodies.
+- The build succeeded and all five integration tests passed against the configured database on `localhost:5433`.
+- The direct HTTP checklist passed against the running application on port 8080, including successful operations and expected `400`, `404`, and `409` responses.
+- After restarting the application, the checklist retrieved the saved Developer and Project responses and confirmed the project membership was unchanged.
+
+The implementation was also tested earlier against an isolated PostgreSQL 18 instance on port 15433.
+
+To repeat the direct HTTP check, find an existing skill ID:
+
+```sql
+SELECT skill_id, name FROM skills;
+```
+
+If the skill catalog is empty, add a test skill:
+
+```sql
+INSERT INTO skills (name, category)
+VALUES ('Java', 'Language')
+RETURNING skill_id, name;
+```
+
+Run these SQL statements using `psql -h localhost -p 5433 -U devconnect_a -d devconnecta -W`. With the application running and `curl` and `jq` installed, execute the checklist from the project directory. It creates lab records and saves their responses:
 
 ```bash
 snapshot=$(mktemp)
 bash scripts/lab-http.sh write "$snapshot" ACTUAL_SKILL_ID Java
-# Stop and restart the application, then run the next command in the same shell.
+```
+
+Stop and restart the application. Then, **in the same terminal where you set `snapshot`**, run:
+
+```bash
 bash scripts/lab-http.sh read "$snapshot"
 ```
+
+A successful restart check ends with `Developer, project, and membership match the saved snapshot.`
